@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Noèse — Éditeur de text collaboratif</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Spectral:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
+<style>
+/* ─── Design tokens ─── */
+:root {
+  --bg0: #1e2226;
+  --bg1: #0d0e12;
+  --bg2: #131618;
+  --bg3: #15181c;
+  --bg4: #15191c;
+  --border: rgba(255,255,255,0.07);
+  --border-md: rgba(255,255,255,0.12);
+  --amber: #d4922a;
+  --amber-dim: #8a5e18;
+  --amber-bg: rgba(212,146,42,0.08);
+  --teal: #3d9e8c;
+  --teal-bg: rgba(61,158,140,0.08);
+  --red: #c0392b;
+  --red-bg: rgba(192,57,43,0.08);
+  --text-primary: #e8e4dc;
+  --text-secondary: #8a8880;
+  --text-muted: #4a4a48;
+  --mono: 'IBM Plex Mono', monospace;
+  --serif: 'Spectral', Georgia, serif;
+  --radius: 6px;
+  --sidebar-w: 260px;
+  --panel-w: 320px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg0); color: var(--text-primary); font-family: var(--mono); font-size: 13px; overflow: hidden; }
+
+/* ─── Layout ─── */
+#app { display: grid; grid-template-rows: 42px 1fr; height: 100vh; }
+
+/* ─── Topbar ─── */
+.topbar {
+  display: flex; align-items: center; gap: 0;
+  background: var(--bg1);
+  border-bottom: 1px solid var(--border);
+  padding: 0 12px;
+  z-index: 100;
+}
+.logo {
+  font-family: var(--serif); font-style: italic; font-weight: 300;
+  font-size: 17px; color: var(--amber); letter-spacing: 0.01em;
+  padding-right: 20px; border-right: 1px solid var(--border);
+  margin-right: 12px; white-space: nowrap;
+}
+.logo span { font-style: normal; font-weight: 600; }
+.project-name {
+  font-size: 12px; color: var(--text-secondary);
+  display: flex; align-items: center; gap: 6px;
+}
+.project-name input {
+  background: transparent; border: none; color: var(--text-primary);
+  font-family: var(--mono); font-size: 12px; outline: none;
+  min-width: 180px; cursor: pointer;
+}
+.project-name input:focus { border-bottom: 1px solid var(--amber); cursor: text; }
+.dot-sep { color: var(--text-muted); }
+.branch-pill {
+  display: flex; align-items: center; gap: 5px;
+  background: var(--amber-bg); border: 1px solid var(--amber-dim);
+  color: var(--amber); border-radius: 100px;
+  padding: 2px 10px; font-size: 11px; cursor: pointer;
+  transition: background 0.15s;
+}
+.branch-pill:hover { background: rgba(212,146,42,0.15); }
+.topbar-spacer { flex: 1; }
+.collaborators { display: flex; align-items: center; gap: -4px; margin-right: 12px; }
+.avatar {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 500; border: 2px solid var(--bg1);
+  margin-left: -6px; cursor: default;
+}
+.av-amber { background: var(--amber-dim); color: var(--amber); }
+.av-teal  { background: rgba(61,158,140,0.3); color: var(--teal); }
+.av-red   { background: rgba(192,57,43,0.3); color: #e05c4e; }
+.live-badge {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 10px; color: var(--teal); margin-right: 16px;
+}
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(1.3)} }
+.tb-btn {
+  background: transparent; border: 1px solid var(--border-md);
+  color: var(--text-secondary); font-family: var(--mono); font-size: 11px;
+  padding: 4px 12px; border-radius: var(--radius); cursor: pointer;
+  transition: all 0.15s; white-space: nowrap;
+}
+.tb-btn:hover { border-color: var(--amber); color: var(--amber); background: var(--amber-bg); }
+.tb-btn.primary { border-color: var(--amber-dim); color: var(--amber); background: var(--amber-bg); }
+.tb-btn.primary:hover { background: rgba(212,146,42,0.18); }
+
+/* ─── Main workspace ─── */
+.workspace { display: flex; height: 100%; overflow: hidden; }
+
+/* ─── Sidebar (file tree) ─── */
+.sidebar {
+  width: var(--sidebar-w); min-width: var(--sidebar-w);
+  background: var(--bg1); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.sidebar-header {
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.sidebar-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
+.icon-btn {
+  background: none; border: none; color: var(--text-muted); cursor: pointer;
+  font-size: 14px; padding: 2px 4px; border-radius: 3px; transition: color 0.15s;
+  line-height: 1;
+}
+.icon-btn:hover { color: var(--amber); }
+.file-tree { flex: 1; overflow-y: auto; padding: 6px 0; }
+.file-tree::-webkit-scrollbar { width: 4px; }
+.file-tree::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 2px; }
+.tree-section { margin-bottom: 4px; }
+.tree-section-label {
+  padding: 4px 14px; font-size: 10px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-muted);
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.tree-section-label:hover { color: var(--text-secondary); }
+.tree-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 14px 5px 24px; cursor: pointer; border-left: 2px solid transparent;
+  transition: all 0.1s;
+}
+.tree-item:hover { background: var(--bg2); }
+.tree-item.active { background: var(--amber-bg); border-left-color: var(--amber); color: var(--amber); }
+.tree-item .fi { font-size: 11px; opacity: 0.6; }
+.tree-item .fname { font-size: 12px; flex: 1; }
+.tree-item .fbadge {
+  font-size: 9px; padding: 1px 5px; border-radius: 3px;
+  background: var(--bg4); color: var(--text-muted);
+}
+.tree-item .fbadge.modified { background: var(--amber-bg); color: var(--amber-dim); }
+.sidebar-git {
+  border-top: 1px solid var(--border); padding: 10px 12px;
+  font-size: 11px; color: var(--text-muted);
+}
+.git-status { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.git-status .dot { width: 5px; height: 5px; border-radius: 50%; }
+.dot-green { background: #4caf50; }
+.dot-amber { background: var(--amber); }
+.commit-btn {
+  width: 100%; background: var(--bg3); border: 1px solid var(--border-md);
+  color: var(--text-secondary); font-family: var(--mono); font-size: 11px;
+  padding: 6px 10px; border-radius: var(--radius); cursor: pointer;
+  transition: all 0.15s; text-align: left; display: flex; align-items: center; gap: 6px;
+}
+.commit-btn:hover { border-color: var(--amber-dim); color: var(--amber); }
+
+/* ─── Editor zone ─── */
+.editor-zone { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+.editor-tabs {
+  display: flex; align-items: center;
+  background: var(--bg1); border-bottom: 1px solid var(--border);
+  padding: 0 0 0 4px; overflow-x: auto;
+}
+.editor-tabs::-webkit-scrollbar { height: 0; }
+.tab {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-right: 1px solid var(--border);
+  cursor: pointer; font-size: 11px; color: var(--text-muted);
+  white-space: nowrap; transition: all 0.12s; border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.tab:hover { color: var(--text-secondary); background: var(--bg2); }
+.tab.active { color: var(--amber); background: var(--bg0); border-bottom-color: var(--amber); }
+.tab .t-close { opacity: 0; font-size: 13px; margin-left: 2px; }
+.tab:hover .t-close { opacity: 0.5; }
+.tab .t-close:hover { opacity: 1; color: var(--red); }
+.tab-add {
+  padding: 8px 12px; color: var(--text-muted); cursor: pointer; font-size: 16px;
+  transition: color 0.12s;
+}
+.tab-add:hover { color: var(--amber); }
+.editor-toolbar {
+  display: flex; align-items: center; gap: 4px;
+  padding: 5px 10px; background: var(--bg1); border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.et-group { display: flex; gap: 2px; margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--border); }
+.et-group:last-child { border-right: none; margin-right: 0; }
+.et-btn {
+  background: none; border: none; color: var(--text-muted); cursor: pointer;
+  font-family: var(--mono); font-size: 11px; padding: 3px 7px; border-radius: 4px;
+  transition: all 0.1s; white-space: nowrap;
+}
+.et-btn:hover { background: var(--bg3); color: var(--amber); }
+.et-sep { color: var(--text-muted); font-size: 10px; }
+.editor-main { flex: 1; display: flex; overflow: hidden; }
+.code-area {
+  flex: 1; background: var(--bg0); padding: 0;
+  display: flex; overflow: hidden; min-width: 0;
+}
+.line-numbers {
+  padding: 16px 0; background: var(--bg1); border-right: 1px solid var(--border);
+  text-align: right; min-width: 44px; user-select: none;
+  overflow: hidden;
+}
+.ln { padding: 0 10px; line-height: 22px; font-size: 12px; color: var(--text-muted); }
+.ln.active { color: var(--amber); }
+.code-editor {
+  flex: 1; padding: 16px; overflow: auto; outline: none; line-height: 22px;
+  font-size: 13px; font-family: var(--mono); color: var(--text-primary);
+  tab-size: 2; white-space: pre; caret-color: var(--amber);
+}
+.code-editor::-webkit-scrollbar { width: 6px; height: 6px; }
+.code-editor::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 3px; }
+
+/* LaTeX syntax highlight */
+.kw   { color: #d4922a; }   /* commands */
+.env  { color: #3d9e8c; }   /* environments */
+.math { color: #b57bde; }   /* math mode */
+.cmt  { color: #4a5a4a; font-style: italic; }
+.arg  { color: #c0c0a0; }   /* arguments */
+.str  { color: #7ea87e; }   /* strings/text */
+
+/* ─── Preview pane ─── */
+.preview-pane {
+  width: 340px; min-width: 240px; max-width: 480px;
+  background: var(--bg1); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow: hidden;
+  resize: horizontal;
+}
+.pane-header {
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.pane-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
+.pane-tabs { display: flex; gap: 2px; }
+.pane-tab {
+  font-size: 11px; padding: 3px 8px; border-radius: 4px; cursor: pointer;
+  color: var(--text-muted); transition: all 0.1s;
+}
+.pane-tab.active { background: var(--amber-bg); color: var(--amber); }
+.pane-tab:hover { color: var(--text-secondary); }
+.pdf-preview {
+  flex: 1; background: #f5f0e8; display: flex; flex-direction: column;
+  align-items: center; overflow-y: auto; padding: 20px 16px;
+}
+.pdf-page {
+  background: white; width: 100%; max-width: 400px;
+  box-shadow: 0 2px 20px rgba(0,0,0,0.3); border-radius: 2px;
+  padding: 48px 44px; font-family: var(--serif); color: #1a1a1a;
+  font-size: 12px; line-height: 1.8;
+}
+.pdf-page h1 { font-size: 16px; font-weight: 600; text-align: center; margin-bottom: 6px; line-height: 1.3; }
+.pdf-page .authors { text-align: center; font-style: italic; font-size: 11px; color: #555; margin-bottom: 4px; }
+.pdf-page .affil { text-align: center; font-size: 10px; color: #777; margin-bottom: 16px; }
+.pdf-page .abstract-label { font-size: 11px; font-weight: 600; text-align: center; margin-bottom: 6px; }
+.pdf-page .abstract { font-size: 11px; line-height: 1.7; text-align: justify; margin-bottom: 16px; border-left: 3px solid #d4922a; padding-left: 12px; color: #333; }
+.pdf-page h2 { font-size: 12px; font-weight: 600; margin: 14px 0 6px; border-bottom: 0.5px solid #ccc; padding-bottom: 3px; }
+.pdf-page p { margin-bottom: 10px; text-align: justify; }
+.pdf-page .math-block {
+  font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+  background: #f9f7f2; border: 1px solid #e0d8cc; border-radius: 3px;
+  padding: 8px 14px; margin: 10px 0; text-align: center; color: #3a3060;
+}
+.pdf-page .fig { border: 1px solid #ddd; border-radius: 2px; padding: 12px; margin: 12px 0; text-align: center; background: #fafafa; }
+.pdf-page .fig-caption { font-size: 10px; color: #666; margin-top: 6px; font-style: italic; }
+.pdf-page table { width: 100%; border-collapse: collapse; font-size: 11px; margin: 10px 0; }
+.pdf-page th { border-bottom: 1px solid #333; padding: 3px 6px; text-align: left; font-weight: 600; }
+.pdf-page td { border-bottom: 0.5px solid #ddd; padding: 3px 6px; }
+
+/* ─── Notes panel ─── */
+.notes-panel { flex: 1; overflow-y: auto; padding: 12px; }
+.notes-panel::-webkit-scrollbar { width: 4px; }
+.notes-panel::-webkit-scrollbar-thumb { background: var(--bg4); }
+.note-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px;
+  border-left: 3px solid transparent; transition: all 0.15s; cursor: pointer;
+}
+.note-card:hover { border-color: var(--border-md); }
+.note-card.amber { border-left-color: var(--amber); }
+.note-card.teal  { border-left-color: var(--teal); }
+.note-card.red   { border-left-color: var(--red); }
+.note-top { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.note-tag { font-size: 10px; color: var(--text-muted); letter-spacing: 0.05em; text-transform: uppercase; }
+.note-line { font-size: 10px; color: var(--text-muted); }
+.note-text { font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+.add-note {
+  width: 100%; background: var(--bg3); border: 1px dashed var(--border-md);
+  color: var(--text-muted); font-family: var(--mono); font-size: 11px;
+  padding: 8px; border-radius: var(--radius); cursor: pointer; transition: all 0.15s;
+}
+.add-note:hover { border-color: var(--amber-dim); color: var(--amber); }
+
+/* ─── Search panel ─── */
+.search-box {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--bg2); border: 1px solid var(--border-md);
+  border-radius: var(--radius); padding: 6px 10px; margin: 10px;
+}
+.search-box input {
+  flex: 1; background: none; border: none; color: var(--text-primary);
+  font-family: var(--mono); font-size: 12px; outline: none;
+}
+.search-box input::placeholder { color: var(--text-muted); }
+.search-result {
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+  cursor: pointer; transition: background 0.1s;
+}
+.search-result:hover { background: var(--bg2); }
+.sr-file { font-size: 10px; color: var(--text-muted); margin-bottom: 2px; }
+.sr-line { font-size: 12px; color: var(--text-secondary); }
+.sr-line mark { background: var(--amber-bg); color: var(--amber); border-radius: 2px; }
+
+/* ─── Status bar ─── */
+.statusbar {
+  display: flex; align-items: center; gap: 0;
+  background: var(--bg1); border-top: 1px solid var(--border);
+  padding: 0 10px; font-size: 10px; color: var(--text-muted);
+  height: 24px; letter-spacing: 0.04em;
+}
+.sb-item { padding: 0 8px; border-right: 1px solid var(--border); height: 100%; display: flex; align-items: center; }
+.sb-item:last-child { border-right: none; }
+.sb-item.green { color: #4caf50; }
+.sb-item.amber { color: var(--amber); }
+.sb-spacer { flex: 1; }
+
+/* ─── Modal ─── */
+.modal-overlay {
+  position: absolute; inset: 0; background: rgba(0,0,0,0.7);
+  display: flex; align-items: center; justify-content: center; z-index: 200;
+}
+.modal {
+  background: var(--bg2); border: 1px solid var(--border-md);
+  border-radius: 10px; padding: 24px; width: 420px; max-width: 90vw;
+}
+.modal h3 { font-family: var(--serif); font-weight: 400; font-style: italic; font-size: 18px; color: var(--amber); margin-bottom: 16px; }
+.modal-field { margin-bottom: 12px; }
+.modal-field label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 4px; }
+.modal-field input, .modal-field select, .modal-field textarea {
+  width: 100%; background: var(--bg3); border: 1px solid var(--border-md);
+  color: var(--text-primary); font-family: var(--mono); font-size: 12px;
+  padding: 7px 10px; border-radius: var(--radius); outline: none; transition: border 0.15s;
+}
+.modal-field input:focus, .modal-field textarea:focus { border-color: var(--amber-dim); }
+.modal-field textarea { min-height: 70px; resize: vertical; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* ─── AI API panel ─── */
+.api-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.api-messages { flex: 1; overflow-y: auto; padding: 10px; }
+.api-messages::-webkit-scrollbar { width: 4px; }
+.api-messages::-webkit-scrollbar-thumb { background: var(--bg4); }
+.api-msg { margin-bottom: 10px; }
+.api-msg .role { font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); margin-bottom: 3px; }
+.api-msg .content {
+  font-size: 12px; line-height: 1.6; color: var(--text-secondary);
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 8px 10px;
+}
+.api-msg.assistant .role { color: var(--amber); }
+.api-msg.assistant .content { border-color: var(--amber-dim); background: var(--amber-bg); color: var(--text-primary); }
+.api-input-bar { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--border); }
+.api-input-bar input {
+  flex: 1; background: var(--bg2); border: 1px solid var(--border-md);
+  color: var(--text-primary); font-family: var(--mono); font-size: 12px;
+  padding: 7px 10px; border-radius: var(--radius); outline: none; transition: border 0.15s;
+}
+.api-input-bar input:focus { border-color: var(--amber-dim); }
+
+/* ─── Git history ─── */
+.git-log { overflow-y: auto; padding: 8px; }
+.git-log::-webkit-scrollbar { width: 4px; }
+.git-log::-webkit-scrollbar-thumb { background: var(--bg4); }
+.commit-item {
+  display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border);
+  cursor: pointer; transition: background 0.1s;
+}
+.commit-item:hover { background: var(--bg2); }
+.commit-hash { font-size: 11px; color: var(--amber); min-width: 52px; }
+.commit-info { flex: 1; }
+.commit-msg { font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+.commit-meta { font-size: 10px; color: var(--text-muted); }
+
+/* Animations */
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fadeIn 0.2s ease; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <div class="logo">Noèse<span>TeX</span></div>
+    <div class="project-name">
+      <input v-model="projectName" @blur="onProjectRename" />
+      <span class="dot-sep">/</span>
+      <div class="branch-pill" @click="showBranchModal = true">
+        ⎇ {{ currentBranch }}
+      </div>
+    </div>
+    <div class="topbar-spacer"></div>
+    <div class="live-badge">
+      <span class="live-dot"></span> EN DIRECT
+    </div>
+    <div class="collaborators">
+      <div class="avatar av-amber" title="Vous">MR</div>
+      <div class="avatar av-teal" title="Sophie L. (connectée)">SL</div>
+      <div class="avatar av-red" title="Jean D. (connecté)">JD</div>
+    </div>
+    <button class="tb-btn" @click="activeRightTab='api'">✦ IA</button>
+    <button class="tb-btn primary" style="margin-left:6px" @click="showCommitModal=true">↑ Commit</button>
+  </div>
+
+  <div class="workspace">
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Explorateur</span>
+        <div style="display:flex;gap:4px">
+          <button class="icon-btn" @click="addFile" title="Nouveau fichier">+</button>
+          <button class="icon-btn" title="Nouveau dossier">📁</button>
+        </div>
+      </div>
+      <div class="file-tree">
+        <div class="tree-section">
+          <div class="tree-section-label">▾ Manuscrit</div>
+          <div
+            v-for="f in files" :key="f.name"
+            class="tree-item" :class="{active: activeFile === f.name}"
+            @click="openFile(f)"
+          >
+            <span class="fi">{{ f.icon }}</span>
+            <span class="fname">{{ f.name }}</span>
+            <span class="fbadge" :class="{modified: f.modified}">{{ f.modified ? 'M' : f.ext }}</span>
+          </div>
+        </div>
+        <div class="tree-section">
+          <div class="tree-section-label">▾ Ressources</div>
+          <div class="tree-item" @click="activeFile='bibliography.bib'">
+            <span class="fi">📚</span>
+            <span class="fname">bibliography.bib</span>
+            <span class="fbadge">bib</span>
+          </div>
+          <div class="tree-item">
+            <span class="fi">🖼</span>
+            <span class="fname">figures/</span>
+            <span class="fbadge">dir</span>
+          </div>
+        </div>
+      </div>
+      <div class="sidebar-git">
+        <div class="git-status">
+          <span class="dot dot-amber"></span>
+          <span>3 fichiers modifiés</span>
+        </div>
+        <div class="git-status">
+          <span class="dot dot-green"></span>
+          <span>Synchronisé · il y a 4 min</span>
+        </div>
+        <button class="commit-btn" @click="showCommitModal=true">
+          ↑ Pousser les changements
+        </button>
+      </div>
+    </div>
+
+    <!-- Editor zone -->
+    <div class="editor-zone">
+      <div class="editor-tabs">
+        <div
+          v-for="t in openTabs" :key="t"
+          class="tab" :class="{active: activeFile===t}"
+          @click="activeFile=t"
+        >
+          <span>{{ t }}</span>
+          <span class="t-close" @click.stop="closeTab(t)">✕</span>
+        </div>
+        <div class="tab-add" @click="addFile">＋</div>
+      </div>
+
+      <div class="editor-toolbar">
+        <div class="et-group">
+          <button class="et-btn" @click="insert('\\\\textbf{','}')" title="Gras">\textbf</button>
+          <button class="et-btn" @click="insert('\\\\textit{','}')">\textit</button>
+          <button class="et-btn" @click="insert('\\\\underline{','}')">\underline</button>
+        </div>
+        <div class="et-group">
+          <button class="et-btn" @click="insert('\\\\section{','}')">\section</button>
+          <button class="et-btn" @click="insert('\\\\subsection{','}')">\subsect</button>
+          <button class="et-btn" @click="insert('\\\\paragraph{','}')">\para</button>
+        </div>
+        <div class="et-group">
+          <button class="et-btn" @click="insert('$','$')">$ math $</button>
+          <button class="et-btn" @click="insert('\\\\[\n','\\n\\\\]')">$$ block $$</button>
+          <button class="et-btn" @click="insert('\\\\begin{equation}\n','\\n\\\\end{equation}')">equation</button>
+        </div>
+        <div class="et-group">
+          <button class="et-btn" @click="insert('\\\\begin{itemize}\n  \\\\item ','\\n\\\\end{itemize}')">itemize</button>
+          <button class="et-btn" @click="insert('\\\\cite{','}')">\cite</button>
+          <button class="et-btn" @click="insert('\\\\label{','}')">\label</button>
+          <button class="et-btn" @click="insert('\\\\ref{','}')">\ref</button>
+        </div>
+        <div class="et-group" style="margin-left:auto">
+          <button class="et-btn" @click="compilePreview" style="color:var(--teal)">▶ Compiler</button>
+        </div>
+      </div>
+
+      <div class="editor-main">
+        <div class="code-area">
+          <div class="line-numbers">
+            <div v-for="(l,i) in lineCount" :key="i" class="ln" :class="{active: cursorLine===i+1}">{{ i+1 }}</div>
+          </div>
+          <div
+            class="code-editor"
+            contenteditable="true"
+            spellcheck="false"
+            ref="codeEl"
+            @input="onInput"
+            @keydown="onKeydown"
+            @click="updateCursor"
+            v-html="highlighted"
+          ></div>
+        </div>
+      </div>
+
+      <!-- Status bar -->
+      <div class="statusbar">
+        <div class="sb-item amber">{{ activeFile }}</div>
+        <div class="sb-item">Ln {{ cursorLine }}, Col {{ cursorCol }}</div>
+        <div class="sb-item">{{ wordCount }} mots</div>
+        <div class="sb-item green">LaTeX</div>
+        <div class="sb-spacer"></div>
+        <div class="sb-item">UTF-8</div>
+        <div class="sb-item">{{ currentBranch }}</div>
+        <div class="sb-item green">● connecté</div>
+      </div>
+    </div>
+
+    <!-- Right panel -->
+    <div class="preview-pane">
+      <div class="pane-header">
+        <span class="pane-title">Panneau droit</span>
+        <div class="pane-tabs">
+          <span class="pane-tab" :class="{active:activeRightTab==='preview'}" @click="activeRightTab='preview'">Aperçu</span>
+          <span class="pane-tab" :class="{active:activeRightTab==='notes'}" @click="activeRightTab='notes'">Notes</span>
+          <span class="pane-tab" :class="{active:activeRightTab==='search'}" @click="activeRightTab='search'">Chercher</span>
+          <span class="pane-tab" :class="{active:activeRightTab==='api'}" @click="activeRightTab='api'">IA</span>
+          <span class="pane-tab" :class="{active:activeRightTab==='git'}" @click="activeRightTab='git'">Git</span>
+        </div>
+      </div>
+
+      <!-- PDF Preview -->
+      <div v-if="activeRightTab==='preview'" class="pdf-preview">
+        <div class="pdf-page fade-in">
+          <h1>Analyse matricielle des structures topologiques en théorie des graphes quantiques</h1>
+          <div class="authors">Marie Rousseau¹, Jean Dupont², Sophie Lefebvre¹</div>
+          <div class="affil">¹ Université de Montréal &nbsp;·&nbsp; ² CNRS Paris</div>
+          <div class="abstract-label">Abstract</div>
+          <div class="abstract">
+            We present a novel framework for analyzing topological structures using quantum graph theory.
+            Our approach leverages a document matrix representation that enables efficient collaborative
+            processing across distributed research teams. We demonstrate convergence in O(n log n) time.
+          </div>
+          <h2>1. Introduction</h2>
+          <p>
+            La théorie des graphes quantiques a connu des développements remarquables au cours de la
+            dernière décennie. Dans ce travail, nous proposons une représentation matricielle unifiée
+            permettant le traitement collaboratif en temps réel.
+          </p>
+          <div class="math-block">
+            M<sub>ij</sub> = ∑<sub>k</sub> α<sub>k</sub> · φ<sub>k</sub>(x<sub>i</sub>) ⊗ ψ<sub>k</sub>(x<sub>j</sub>)
+          </div>
+          <h2>2. Méthodologie</h2>
+          <p>
+            Notre approche repose sur trois piliers : (i) la décomposition tensorielle des matrices
+            documentaires, (ii) le protocole de synchronisation CRDT, et (iii) l'intégration des
+            modèles de langage pour l'analyse sémantique.
+          </p>
+          <div class="fig">
+            <svg width="200" height="80" viewBox="0 0 200 80">
+              <rect x="10" y="20" width="50" height="40" fill="#f0e8d4" stroke="#d4922a" stroke-width="1" rx="3"/>
+              <text x="35" y="44" font-size="9" text-anchor="middle" fill="#5a4020">Matrice A</text>
+              <rect x="80" y="20" width="50" height="40" fill="#e4f0ec" stroke="#3d9e8c" stroke-width="1" rx="3"/>
+              <text x="105" y="44" font-size="9" text-anchor="middle" fill="#1a5a4a">Tenseur T</text>
+              <rect x="150" y="20" width="40" height="40" fill="#ede8f8" stroke="#7a6ab8" stroke-width="1" rx="3"/>
+              <text x="170" y="44" font-size="9" text-anchor="middle" fill="#3a2880">φ(x)</text>
+              <line x1="60" y1="40" x2="78" y2="40" stroke="#888" stroke-width="1" marker-end="url(#arw)"/>
+              <line x1="130" y1="40" x2="148" y2="40" stroke="#888" stroke-width="1" marker-end="url(#arw)"/>
+              <defs><marker id="arw" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6z" fill="#888"/></marker></defs>
+            </svg>
+            <div class="fig-caption">Figure 1 — Pipeline de transformation documentaire</div>
+          </div>
+          <h2>3. Résultats</h2>
+          <table>
+            <tr><th>Méthode</th><th>Précision</th><th>Temps (ms)</th></tr>
+            <tr><td>Baseline</td><td>74.2%</td><td>1 240</td></tr>
+            <tr><td>Notre approche</td><td><strong>91.8%</strong></td><td>380</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div v-if="activeRightTab==='notes'" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
+        <div class="notes-panel">
+          <button class="add-note" @click="showNoteModal=true">+ Ajouter une note</button>
+          <div style="height:10px"></div>
+          <div v-for="note in notes" :key="note.id" class="note-card" :class="note.color">
+            <div class="note-top">
+              <span class="note-tag">{{ note.tag }}</span>
+              <span class="note-line">§{{ note.section }}</span>
+            </div>
+            <div class="note-text">{{ note.text }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div v-if="activeRightTab==='search'" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
+        <div class="search-box">
+          <span style="color:var(--text-muted)">⌕</span>
+          <input v-model="searchQuery" placeholder="Rechercher dans le projet..." @input="doSearch" />
+        </div>
+        <div style="flex:1;overflow-y:auto">
+          <div v-for="r in searchResults" :key="r.id" class="search-result" @click="openFile({name:r.file})">
+            <div class="sr-file">{{ r.file }}</div>
+            <div class="sr-line" v-html="r.preview"></div>
+          </div>
+          <div v-if="searchQuery && !searchResults.length" style="padding:12px;color:var(--text-muted);font-size:12px;">
+            Aucun résultat pour « {{ searchQuery }} »
+          </div>
+        </div>
+      </div>
+
+      <!-- AI API -->
+      <div v-if="activeRightTab==='api'" class="api-panel">
+        <div class="api-messages" ref="msgEl">
+          <div v-for="m in messages" :key="m.id" class="api-msg" :class="m.role">
+            <div class="role">{{ m.role === 'user' ? 'Vous' : 'Claude IA' }}</div>
+            <div class="content">{{ m.content }}</div>
+          </div>
+          <div v-if="aiLoading" class="api-msg assistant">
+            <div class="role">Claude IA</div>
+            <div class="content" style="color:var(--text-muted)">Analyse en cours…</div>
+          </div>
+        </div>
+        <div style="padding:0 10px;display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:8px;padding-bottom:6px">
+          <button class="et-btn" style="font-size:10px;border:1px solid var(--border)" @click="quickPrompt('Résume ce document en 3 points clés')">Résumer</button>
+          <button class="et-btn" style="font-size:10px;border:1px solid var(--border)" @click="quickPrompt('Corrige les erreurs grammaticales')">Corriger</button>
+          <button class="et-btn" style="font-size:10px;border:1px solid var(--border)" @click="quickPrompt('Suggère des références bibliographiques')">Références</button>
+          <button class="et-btn" style="font-size:10px;border:1px solid var(--border)" @click="quickPrompt('Améliore la structure LaTeX')">Structure</button>
+        </div>
+        <div class="api-input-bar">
+          <input v-model="userInput" placeholder="Question sur le document…" @keydown.enter="sendMessage" />
+          <button class="tb-btn primary" @click="sendMessage">↑</button>
+        </div>
+      </div>
+
+      <!-- Git log -->
+      <div v-if="activeRightTab==='git'" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
+        <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;gap:6px">
+          <button class="et-btn" style="border:1px solid var(--border);font-size:11px">Tout</button>
+          <button class="et-btn" style="border:1px solid var(--border);font-size:11px">main</button>
+          <button class="et-btn" style="border:1px solid var(--border);font-size:11px">experiments</button>
+        </div>
+        <div class="git-log">
+          <div v-for="c in commits" :key="c.hash" class="commit-item">
+            <div>
+              <div class="commit-hash">{{ c.hash }}</div>
+            </div>
+            <div class="commit-info">
+              <div class="commit-msg">{{ c.msg }}</div>
+              <div class="commit-meta">{{ c.author }} · {{ c.time }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modals -->
+  <div v-if="showCommitModal" class="modal-overlay" @click.self="showCommitModal=false">
+    <div class="modal fade-in">
+      <h3>Pousser les modifications</h3>
+      <div class="modal-field">
+        <label>Message de commit</label>
+        <input v-model="commitMsg" placeholder="feat: amélioration de la section 2..." />
+      </div>
+      <div class="modal-field">
+        <label>Branche cible</label>
+        <select v-model="currentBranch" style="background:var(--bg3);border:1px solid var(--border-md);color:var(--text-primary);font-family:var(--mono);font-size:12px;padding:7px 10px;border-radius:6px;width:100%;outline:none">
+          <option>main</option>
+          <option>experiments</option>
+          <option>review/jean</option>
+        </select>
+      </div>
+      <div class="modal-field">
+        <label>Fichiers inclus (3)</label>
+        <div style="font-size:11px;color:var(--amber);line-height:2">
+          M &nbsp;main.tex &nbsp;·&nbsp; M &nbsp;sections/02-methode.tex &nbsp;·&nbsp; M &nbsp;sections/03-resultats.tex
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="tb-btn" @click="showCommitModal=false">Annuler</button>
+        <button class="tb-btn primary" @click="doCommit">↑ Committer &amp; pousser</button>
+      </div>
+    </div>
+  </div>
+
+  <div v-if="showNoteModal" class="modal-overlay" @click.self="showNoteModal=false">
+    <div class="modal fade-in">
+      <h3>Nouvelle note</h3>
+      <div class="modal-field">
+        <label>Contenu</label>
+        <textarea v-model="newNote.text" placeholder="Votre observation…"></textarea>
+      </div>
+      <div class="modal-field">
+        <label>Catégorie</label>
+        <select v-model="newNote.tag" style="background:var(--bg3);border:1px solid var(--border-md);color:var(--text-primary);font-family:var(--mono);font-size:12px;padding:7px 10px;border-radius:6px;width:100%;outline:none">
+          <option>TODO</option><option>REF</option><option>QUESTION</option><option>RÉVISION</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="tb-btn" @click="showNoteModal=false">Annuler</button>
+        <button class="tb-btn primary" @click="addNote">Ajouter</button>
+      </div>
+    </div>
+  </div>
+
+  <div v-if="showBranchModal" class="modal-overlay" @click.self="showBranchModal=false">
+    <div class="modal fade-in">
+      <h3>Changer de branche</h3>
+      <div v-for="b in ['main','experiments','review/jean']" :key="b"
+        class="tree-item" :class="{active:currentBranch===b}"
+        style="border-radius:6px;margin-bottom:4px"
+        @click="currentBranch=b;showBranchModal=false"
+      >
+        <span>⎇</span> {{ b }}
+        <span v-if="currentBranch===b" style="margin-left:auto;font-size:10px;color:var(--amber)">actuelle</span>
+      </div>
+      <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px">
+        <input placeholder="Créer une nouvelle branche…" style="width:100%;background:var(--bg3);border:1px solid var(--border-md);color:var(--text-primary);font-family:var(--mono);font-size:12px;padding:7px 10px;border-radius:6px;outline:none" />
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, computed, nextTick, onMounted } = Vue;
+
+const SAMPLE_LATEX = `\\\\documentclass[12pt,a4paper]{article}
+\\\\usepackage[utf8]{inputenc}
+\\\\usepackage{amsmath, amssymb, amsthm}
+\\\\usepackage{graphicx, hyperref, natbib}
+\\\\usepackage{geometry}
+\\\\geometry{margin=2.5cm}
+
+\\\\title{Analyse matricielle des structures\\\\\\\\
+  topologiques en théorie des graphes quantiques}
+\\\\author{Marie Rousseau\\\\thanks{Université de Montréal}
+  \\\\and Jean Dupont\\\\thanks{CNRS Paris}
+  \\\\and Sophie Lefebvre}
+\\\\date{\\\\today}
+
+\\\\begin{document}
+
+\\\\maketitle
+
+\\\\begin{abstract}
+Nous présentons un cadre novateur pour l'analyse
+des structures topologiques via la théorie des
+graphes quantiques. Notre approche exploite une
+représentation matricielle du document permettant
+un traitement collaboratif efficace.
+\\\\end{abstract}
+
+\\\\section{Introduction}
+La théorie des graphes quantiques $\\\\mathcal{G}=(V,E,w)$
+a connu des développements remarquables. Nous
+définissons la matrice documentaire comme:
+
+\\\\begin{equation}
+  M_{ij} = \\\\sum_{k=1}^{n} \\\\alpha_k \\\\cdot
+  \\\\varphi_k(x_i) \\\\otimes \\\\psi_k(x_j)
+\\\\end{equation}
+
+\\\\section{Méthodologie}
+Notre protocole repose sur trois piliers:
+\\\\begin{itemize}
+  \\\\item Décomposition tensorielle
+  \\\\item Synchronisation CRDT temps réel
+  \\\\item Intégration LLM pour l'analyse sémantique
+\\\\end{itemize}
+
+% TODO: ajouter figure pipeline
+
+\\\\section{Résultats et Discussion}
+Les expériences montrent une amélioration de
+$\\\\Delta P = 17.6\\\\%$ par rapport à la baseline.
+
+\\\\bibliographystyle{plainnat}
+\\\\bibliography{bibliography}
+
+\\\\end{document}`;
+
+createApp({
+  setup() {
+    const projectName = ref('these-quantique-2025');
+    const currentBranch = ref('main');
+    const activeFile = ref('main.tex');
+    const activeRightTab = ref('preview');
+    const showCommitModal = ref(false);
+    const showNoteModal = ref(false);
+    const showBranchModal = ref(false);
+    const commitMsg = ref('');
+    const userInput = ref('');
+    const aiLoading = ref(false);
+    const searchQuery = ref('');
+    const cursorLine = ref(1);
+    const cursorCol = ref(1);
+    const codeEl = ref(null);
+    const msgEl = ref(null);
+
+    const rawCode = ref(SAMPLE_LATEX);
+
+    const files = ref([
+      { name: 'main.tex', icon: '📄', ext: 'tex', modified: true, content: SAMPLE_LATEX },
+      { name: '01-intro.tex', icon: '📄', ext: 'tex', modified: false, content: '\\\\section{Introduction}\nContenu de l\'introduction...' },
+      { name: '02-methode.tex', icon: '📄', ext: 'tex', modified: true, content: '\\\\section{Méthodologie}\nNotre approche...' },
+      { name: '03-resultats.tex', icon: '📄', ext: 'tex', modified: true, content: '\\\\section{Résultats}\nLes résultats montrent...' },
+      { name: '04-conclusion.tex', icon: '📄', ext: 'tex', modified: false, content: '\\\\section{Conclusion}\nEn conclusion...' },
+    ]);
+
+    const openTabs = ref(['main.tex', '02-methode.tex']);
+
+    const notes = ref([
+      { id: 1, tag: 'TODO', section: '2.3', text: 'Ajouter la figure du pipeline de traitement avant soumission', color: 'amber' },
+      { id: 2, tag: 'REF', section: '1', text: 'Citer Nielsen & Chuang (2010) pour la définition des graphes quantiques', color: 'teal' },
+      { id: 3, tag: 'QUESTION', section: '3', text: 'La convergence en O(n log n) a-t-elle été vérifiée pour n > 10⁶ ?', color: 'red' },
+      { id: 4, tag: 'RÉVISION', section: '2.1', text: 'Sophie doit relire la démonstration du théorème 2 avant le 15/04', color: 'amber' },
+    ]);
+
+    const newNote = ref({ text: '', tag: 'TODO' });
+
+    const commits = ref([
+      { hash: 'a3f8c2d', msg: 'feat: ajout section résultats comparatifs', author: 'M. Rousseau', time: 'il y a 2h' },
+      { hash: 'b12e9a1', msg: 'fix: correction équation (3) signe manquant', author: 'J. Dupont', time: 'il y a 5h' },
+      { hash: 'c89d4f3', msg: 'docs: mise à jour bibliographie quantique', author: 'S. Lefebvre', time: 'hier 18:32' },
+      { hash: 'd4a7b2c', msg: 'feat: première version section méthodologie', author: 'M. Rousseau', time: 'hier 14:10' },
+      { hash: 'e21f8b0', msg: 'init: structure initiale du document', author: 'M. Rousseau', time: '2 jours' },
+    ]);
+
+    const messages = ref([
+      { id: 1, role: 'assistant', content: 'Bonjour ! Je suis prêt à vous aider avec votre document LaTeX. Posez-moi une question, sélectionnez du texte, ou utilisez un des raccourcis rapides ci-dessous.' },
+    ]);
+
+    function highlight(code) {
+      return code
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/(%.+)$/gm, '<span class="cmt">$1</span>')
+        .replace(/(\\\\.(?:begin|end))\{([^}]+)\}/g, '<span class="env">$1{$2}</span>')
+        .replace(/(\\\\(?:documentclass|usepackage|geometry|title|author|date|maketitle|bibliographystyle|bibliography|thanks|and|today)(?:\[[^\]]*\])?(?:\{[^}]*\})?)/g, '<span class="kw">$1</span>')
+        .replace(/(\\\\(?:section|subsection|paragraph|subparagraph)\*?)\{([^}]*)\}/g, '<span class="kw">$1</span>{<span class="arg">$2</span>}')
+        .replace(/(\\\\(?:textbf|textit|underline|emph|text[a-z]+))\{([^}]*)\}/g, '<span class="kw">$1</span>{<span class="str">$2</span>}')
+        .replace(/(\\\\.(?:begin|end))\{((?:equation|itemize|enumerate|figure|table|abstract)[^}]*)\}/g, '<span class="env">$1{$2}</span>')
+        .replace(/(\\\\.(?!begin|end|documentclass|usepackage|geometry|title|author|date|maketitle|bibliographystyle|bibliography|thanks|and|today|section|subsection|paragraph|subparagraph|textbf|textit|underline|emph|text)[a-zA-Z]+)(\[[^\]]*\])?(\{[^}]*\})?/g, '<span class="kw">$1</span><span class="arg">$2$3</span>')
+        .replace(/(\$[^$\n]+\$)/g, '<span class="math">$1</span>');
+    }
+
+    const highlighted = computed(() => highlight(rawCode.value));
+
+    const lineCount = computed(() => rawCode.value.split('\n').length);
+    const wordCount = computed(() => rawCode.value.replace(/\\\\[a-zA-Z]+/g,'').replace(/[{}$\[\]]/g,'').trim().split(/\s+/).filter(Boolean).length);
+
+    function onInput(e) {
+      rawCode.value = codeEl.value.innerText;
+      updateCursor();
+    }
+
+    function onKeydown(e) {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        document.execCommand('insertText', false, '  ');
+      }
+    }
+
+    function updateCursor() {
+      const sel = window.getSelection();
+      if (!sel || !codeEl.value) return;
+      const text = codeEl.value.innerText.substring(0, getCaretPos());
+      const lines = text.split('\n');
+      cursorLine.value = lines.length;
+      cursorCol.value = lines[lines.length - 1].length + 1;
+    }
+
+    function getCaretPos() {
+      const sel = window.getSelection();
+      if (!sel.rangeCount) return 0;
+      const range = sel.getRangeAt(0).cloneRange();
+      range.selectNodeContents(codeEl.value);
+      range.setEnd(sel.getRangeAt(0).endContainer, sel.getRangeAt(0).endOffset);
+      return range.toString().length;
+    }
+
+    function insert(before, after) {
+      codeEl.value.focus();
+      document.execCommand('insertText', false, before.replace(/\\n/g,'\n') + after.replace(/\\n/g,'\n'));
+    }
+
+    function openFile(f) {
+      activeFile.value = f.name;
+      if (!openTabs.value.includes(f.name)) openTabs.value.push(f.name);
+      const found = files.value.find(x => x.name === f.name);
+      if (found && found.content) rawCode.value = found.content;
+    }
+
+    function closeTab(name) {
+      openTabs.value = openTabs.value.filter(t => t !== name);
+      if (activeFile.value === name && openTabs.value.length) activeFile.value = openTabs.value[0];
+    }
+
+    function addFile() {
+      const name = prompt('Nom du fichier :');
+      if (!name) return;
+      const fname = name.endsWith('.tex') ? name : name + '.tex';
+      files.value.push({ name: fname, icon: '📄', ext: 'tex', modified: false, content: '% ' + fname + '\n' });
+      openFile({ name: fname });
+    }
+
+    function compilePreview() {
+      activeRightTab.value = 'preview';
+    }
+
+    function doCommit() {
+      if (!commitMsg.value.trim()) return;
+      commits.value.unshift({
+        hash: Math.random().toString(36).slice(2,9),
+        msg: commitMsg.value,
+        author: 'M. Rousseau',
+        time: 'à l\'instant'
+      });
+      commitMsg.value = '';
+      showCommitModal.value = false;
+      files.value.forEach(f => f.modified = false);
+    }
+
+    function addNote() {
+      if (!newNote.value.text.trim()) return;
+      const colors = ['amber','teal','red'];
+      notes.value.unshift({
+        id: Date.now(), tag: newNote.value.tag, section: '?',
+        text: newNote.value.text, color: colors[Math.floor(Math.random()*3)]
+      });
+      newNote.value = { text: '', tag: 'TODO' };
+      showNoteModal.value = false;
+    }
+
+    const searchResults = ref([]);
+    function doSearch() {
+      if (!searchQuery.value.trim()) { searchResults.value = []; return; }
+      const q = searchQuery.value.toLowerCase();
+      const results = [];
+      files.value.forEach(f => {
+        if (!f.content) return;
+        f.content.split('\n').forEach((line, i) => {
+          if (line.toLowerCase().includes(q)) {
+            const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            results.push({
+              id: f.name + i,
+              file: f.name,
+              preview: line.trim().replace(new RegExp(escaped, 'gi'), m => `<mark>${m}</mark>`)
+            });
+          }
+        });
+      });
+      searchResults.value = results.slice(0, 20);
+    }
+
+    async function sendMessage() {
+      if (!userInput.value.trim()) return;
+      const content = userInput.value.trim();
+      userInput.value = '';
+      messages.value.push({ id: Date.now(), role: 'user', content });
+      aiLoading.value = true;
+      await nextTick();
+      if (msgEl.value) msgEl.value.scrollTop = msgEl.value.scrollHeight;
+
+      try {
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'claude-sonnet-4-20250514',
+            max_tokens: 1000,
+            system: `Tu es un assistant de recherche scientifique spécialisé en LaTeX. 
+Tu aides les chercheurs à rédiger, corriger et améliorer leurs documents LaTeX.
+Le document actif est : ${activeFile.value}
+Contexte du projet : ${projectName.value}
+Réponds en français, de façon concise et précise.`,
+            messages: [
+              ...messages.value.filter(m => m.role !== 'assistant' || m.id !== 1).map(m => ({
+                role: m.role, content: m.content
+              })),
+              { role: 'user', content }
+            ]
+          })
+        });
+        const data = await res.json();
+        const reply = data.content?.[0]?.text || 'Erreur : réponse vide.';
+        messages.value.push({ id: Date.now()+1, role: 'assistant', content: reply });
+      } catch(e) {
+        messages.value.push({ id: Date.now()+1, role: 'assistant', content: 'Connexion à l\'API non disponible dans cet aperçu. En production, Claude analysera votre document LaTeX et répondra ici.' });
+      }
+      aiLoading.value = false;
+      await nextTick();
+      if (msgEl.value) msgEl.value.scrollTop = msgEl.value.scrollHeight;
+    }
+
+    function quickPrompt(p) {
+      userInput.value = p;
+      sendMessage();
+      activeRightTab.value = 'api';
+    }
+
+    function onProjectRename(e) {}
+
+    return {
+      projectName, currentBranch, activeFile, activeRightTab,
+      showCommitModal, showNoteModal, showBranchModal, commitMsg,
+      userInput, aiLoading, searchQuery, searchResults,
+      cursorLine, cursorCol, codeEl, msgEl,
+      rawCode, highlighted, lineCount, wordCount,
+      files, openTabs, notes, newNote, commits, messages,
+      onInput, onKeydown, updateCursor, insert, openFile, closeTab,
+      addFile, compilePreview, doCommit, addNote, doSearch,
+      sendMessage, quickPrompt, onProjectRename
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
